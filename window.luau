@@ -581,13 +581,23 @@ local function recent_first(cx: WindowCx, list: { Project }): { Project }
 	return out
 end
 
+-- The panes whose agent ended its turn and that were not focused since.
+-- Only this window's VM sees it, and a plugin reload starts it empty.
+local finished: { [number]: boolean } = {}
+
 -- Adds to each label how many agents of the project's session are working
--- (⚡) and how many wait for an answer (✋); idle ones don't show.
+-- (⚡), wait for an answer (✋) and finished unseen (✅); other idle ones
+-- don't show. A thin space keeps the wide emoji off its number.
 local function count_agents(cx: WindowCx, list: { Project })
 	local working: { [number | string]: number } = {}
 	local waiting: { [number | string]: number } = {}
+	local done: { [number | string]: number } = {}
 	for _, agent in (cx :: any).agents:list() do
-		local counts = if agent.state == "working" then working elseif agent.state == "waiting_input" then waiting else nil
+		local counts = if agent.state == "working"
+			then working
+			elseif agent.state == "waiting_input" then waiting
+			elseif agent.state == "idle" and finished[agent.pane] then done
+			else nil
 		if counts then
 			counts[agent.session] = (counts[agent.session] or 0) + 1
 		end
@@ -595,10 +605,13 @@ local function count_agents(cx: WindowCx, list: { Project })
 	for _, p in list do
 		if p.session then
 			if working[p.session] then
-				p.label ..= "  ⚡" .. working[p.session]
+				p.label ..= "  ⚡\u{2009}" .. working[p.session]
 			end
 			if waiting[p.session] then
-				p.label ..= "  ✋" .. waiting[p.session]
+				p.label ..= "  ✋\u{2009}" .. waiting[p.session]
+			end
+			if done[p.session] then
+				p.label ..= "  ✅\u{2009}" .. done[p.session]
 			end
 		end
 	end
@@ -698,8 +711,14 @@ tern.on("window_start", function(cx: WindowCx)
 	track(cx)
 end)
 
-tern.on("focus", function(_ev: any, cx: WindowCx)
+tern.on("focus", function(ev: FocusEvent, cx: WindowCx)
+	finished[ev.pane] = nil
 	track(cx)
+end)
+
+tern.on("agent_state", function(ev: AgentStateEvent, cx: WindowCx)
+	local ended = ev.new == "idle" and (ev.old == "working" or ev.old == "waiting_input")
+	finished[ev.pane] = if ended and ev.pane ~= cx.session:focused() then true else nil
 end)
 
 tern.on("tab_closed", function(ev: TabEvent, _cx: WindowCx)
