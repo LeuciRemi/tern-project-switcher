@@ -1,0 +1,63 @@
+[manifest]
+name = "Projects"
+description = "Switches between projects, one session per project, on every connected machine, most recent first."
+
+[command]
+switch = "Switch project…"
+open = "Open workspace here"
+folders = "Edit project folders"
+edit = "Edit workspace file"
+project = "Project {name}"
+project_remote = "Project {name} ({host})"
+worktree = "Project {project} › {branch}"
+
+[group]
+default = "Projects"
+projects = "Projects · {group}"
+recent = "Recent"
+remote = "{host} · {group}"
+
+[picker]
+action = "open"
+open = "open · "
+
+[worktree]
+label = "{project} › {branch}"
+detached = "{sha} (detached)"
+
+[toast]
+no_tabs = "Workspace {name} opened no tabs"
+incomplete = "Opened {name} incomplete"
+opened = "Opened {name}"
+opened_sub = "{count, plural, one {# tab} other {# tabs}} · {path}"
+not_opened = "Workspace not opened"
+not_read = "Workspace of {name} not read"
+already_open = "{name} is already open"
+connecting = "Connecting to {name}"
+connect_failed = "Could not connect to {name}"
+not_listed = "Projects not listed"
+not_listed_sub = "{path} is malformed"
+no_projects = "No projects"
+no_projects_sub = "No project under the folders projects.json names: run “Edit project folders”"
+no_workspace = "No workspace here"
+no_workspace_sub = "No .tern/workspace.json above {path}"
+this_pane = "this pane"
+
+[error]
+no_answer = "no answer"
+host_not_listed = "host not listed"
+read = "{path} can't be read"
+
+[workspace]
+must_string = "must be a string"
+must_ratio = "must be a number between 0 and 1"
+must_side = "must be right, down, left or up"
+must_object = "must be an object"
+must_array = "must be an array"
+command_and_block = "has both command and block"
+args_need_block = "only blocks take args"
+args_strings = "must be an array of strings"
+must_hold_object = "must hold an object"
+tabs_empty = "must be a non-empty array"
+cant_read = "can't be read"
+invalid_json = "isn't valid JSON ({reason})"
