@@ -647,8 +647,39 @@ local function count_agents(cx: WindowCx, list: { Project })
 	end
 end
 
+-- Tern draws a plugin's picker small, over the focused pane, with nothing
+-- behind it. These rules give this one the place, size, dimmed window and
+-- motion of Tern's command palette, from the palette's own values
+-- (`palette.css`, `overlays.css`). `%s` is the picker's accessible name, its
+-- placeholder: other pickers keep Tern's look. The dock layout grows its
+-- palette out of the dock, which a picker over a pane can't do.
+local PICKER_CSS = [[
+html:not(.lay-dock) #pick.anchored:has(> .tn-pk[aria-label="%s"]) {
+	--leave: var(--leave-modal);
+	background: var(--modal-dim);
+	backdrop-filter: var(--modal-dim-filter);
+	> .tn-pk {
+		/* Tern places the picker with inline styles. */
+		left: 50%% !important;
+		top: 12vh !important;
+		width: min(640px, calc(100vw - 48px));
+		transform: translateX(-50%%) !important;
+		.ck-list {
+			max-height: min(460px, 58vh, calc(88vh - 151px + 24px / var(--tn-zoom, 1)));
+		}
+	}
+	&:not(.closing) > .tn-pk {
+		animation: none;
+		> * {
+			animation: none;
+		}
+	}
+}
+]]
+
 -- Registered again on a locale change: the palette keeps the old titles.
 local function register_commands()
+	tern.css("picker", string.format(PICKER_CSS, t("command.switch")))
 	tern.command({
 		id = "switch",
 		title = t("command.switch"),
