@@ -314,8 +314,23 @@ local function create_on(cx: WindowCx, host: any, p: Project, w: workspace.Works
 	end
 end
 
--- On `host` (connected): shows the session named `p.name`, creating it the
--- first time with the workspace's tabs: `p.root`'s own `.tern/workspace.json`,
+-- Takes the focused shell of the shown session back to `root`. Left alone
+-- when it runs a program, an ssh included, or isn't a shell.
+local function go_to_root(cx: WindowCx, root: string)
+	local id = cx.session:focused()
+	local pane = if id then cx.session:pane(id) else nil
+	if pane == nil or not pane.at_prompt or pane.running or pane.cwd == "" or pane.cwd == root then
+		return
+	end
+	-- Ctrl+E Ctrl+U first: a half-typed command must not run with the `cd`.
+	-- The leading space keeps it out of the history of shells set to skip those.
+	local quoted = "'" .. string.gsub(root, "'", "'\\''") .. "'"
+	cx:run(pane.pane, "\x05\x15 cd -- " .. quoted .. "\r")
+end
+
+-- On `host` (connected): shows the session named `p.name`, its focused shell
+-- back at `p.root`, or creates it the first time with the workspace's tabs:
+-- `p.root`'s own `.tern/workspace.json`,
 -- else (a worktree) its project's, with the panes that name no `cwd` starting
 -- at `p.root`. A remote project's file is read by this plugin's host half
 -- there; without one the session opens one shell.
@@ -323,6 +338,7 @@ local function show_on(cx: WindowCx, host: any, p: Project)
 	local existing = session_on(cx, host, p.name)
 	if existing then
 		(cx :: any).sessions:switch(existing.id)
+		go_to_root(cx, p.root)
 		return
 	end
 	-- The opened workspace takes the session's name, not its parent project's.

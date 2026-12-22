@@ -5,6 +5,7 @@ A [Tern](https://stencil.so/tern) plugin that switches between your projects, on
 <img src="docs/picker.png" alt="The picker: recently opened projects first, with the number of agents working, waiting, finished and failed in each, then the projects of this machine and those of a remote host" width="576">
 
 - **One session per project**: choosing a project shows its session, or creates it the first time.
+- **Back at the root**: when you choose a project again, its focused shell returns to the project's folder. A shell running a program is left alone, and so are the other panes.
 - **Recent first**: the 10 projects you opened last, on any of your machines and in any way, come on top. The project already on screen stays in its group, so the first row is the one to go back to.
 - **Every machine**: each host connected in Tern lists its own projects. A saved host that is not connected keeps its last known projects listed, and choosing one connects it.
 - **Agents**: `⚡2` after a name means two agents are working there, `✋1` that one waits for your answer, `✅1` that one finished and `❌1` that one failed. The last two follow Tern's notifications: they go away when you clear those, shortly after you are back on the agent's pane, or when it starts again.
