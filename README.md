@@ -7,7 +7,7 @@ A [Tern](https://stencil.so/tern) plugin that switches between your projects, on
 - **One session per project**: choosing a project shows its session, or creates it the first time.
 - **Recent first**: the 10 projects you opened last, on any of your machines and in any way, come on top. The project already on screen stays in its group, so the first row is the one to go back to.
 - **Every machine**: each host connected in Tern lists its own projects. A saved host that is not connected keeps its last known projects listed, and choosing one connects it.
-- **Agents**: `⚡2` after a name means two agents are working there, `✋1` that one waits for your answer, `✅1` that one finished and `❌1` that one failed. The last two go away once you are back on the agent's pane, or when it starts again.
+- **Agents**: `⚡2` after a name means two agents are working there, `✋1` that one waits for your answer, `✅1` that one finished and `❌1` that one failed. The last two follow Tern's notifications: they go away when you clear those, shortly after you are back on the agent's pane, or when it starts again.
 - **Git worktrees**: linked worktrees are listed under their project as `project › branch`, each with its own session.
 - **Workspaces**: a project can describe its tabs, splits and commands in `.tern/workspace.json`; its session opens with them.
 - **Command palette**: every project and worktree also has its own row (**Project website**).
@@ -103,7 +103,7 @@ New tabs opened from a pane inside such a workspace start at the project's root.
 ## Good to know
 
 - A project's session is found by its name: give two projects of the same machine different names.
-- Agents are counted in the sessions this window sees, when the picker opens. `✅` and `❌` only count turns that ended while this window was open. An agent that does not report failures to Tern shows `✅` whenever it stops.
+- Agents are counted in the sessions this window sees, when the picker opens. `✅` and `❌` count the idle agents whose pane has a Tern alert you have not seen, so any other alert there, such as a bell, also shows `✅`. A failure shows `✅` if the agent does not report it to Tern, or once the plugin has reloaded.
 - In a workspace opened from another machine, avoid `~` in `cwd`: it stands for the home of the machine showing the window.
 - The dates of last opening and the names and paths of your projects travel only between your own machines, over Tern's connections to them.
 

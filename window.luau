@@ -581,15 +581,23 @@ local function recent_first(cx: WindowCx, list: { Project }): { Project }
 	return out
 end
 
--- How the last turn ended in the panes not focused since. Only this window's
--- VM sees it, and a plugin reload starts it empty.
-local finished: { [number]: "done" | "failed" } = {}
+-- The panes whose agent's last turn failed: a pane's alert doesn't say what
+-- raised it. Only this window's VM sees it, and a plugin reload starts it
+-- empty.
+local failures: { [number]: boolean } = {}
 
 -- Adds to each label how many agents of the project's session are working
--- (⚡), wait for an answer (✋), finished unseen (✅) and failed unseen (❌);
--- other idle ones don't show. A thin space keeps the wide emoji off its
--- number.
+-- (⚡), wait for an answer (✋), finished (✅) and failed (❌). The last two
+-- show as long as Tern keeps the pane's alert, so they come and go with its
+-- notifications; other idle ones don't show. A thin space keeps the wide
+-- emoji off its number.
 local function count_agents(cx: WindowCx, list: { Project })
+	local alerts: { [number]: boolean } = {}
+	for _, pane in cx.session:panes() do
+		if pane.alert then
+			alerts[pane.pane] = true
+		end
+	end
 	local working: { [number | string]: number } = {}
 	local waiting: { [number | string]: number } = {}
 	local done: { [number | string]: number } = {}
@@ -598,10 +606,9 @@ local function count_agents(cx: WindowCx, list: { Project })
 		local counts = if agent.state == "working"
 			then working
 			elseif agent.state == "waiting_input" then waiting
-			elseif agent.state ~= "idle" then nil
-			elseif finished[agent.pane] == "failed" then failed
-			elseif finished[agent.pane] == "done" then done
-			else nil
+			elseif agent.state ~= "idle" or not alerts[agent.pane] then nil
+			elseif failures[agent.pane] then failed
+			else done
 		if counts then
 			counts[agent.session] = (counts[agent.session] or 0) + 1
 		end
@@ -718,28 +725,20 @@ tern.on("window_start", function(cx: WindowCx)
 	track(cx)
 end)
 
-tern.on("focus", function(ev: FocusEvent, cx: WindowCx)
-	finished[ev.pane] = nil
+tern.on("focus", function(_ev: FocusEvent, cx: WindowCx)
 	track(cx)
 end)
 
--- An agent that reports no result only goes idle: its turn counts as done.
--- A reported result comes before or after this event, and wins.
-tern.on("agent_state", function(ev: AgentStateEvent, cx: WindowCx)
+-- A new turn forgets how the last one ended. The result comes before or
+-- after the change to idle, which therefore leaves it alone.
+tern.on("agent_state", function(ev: AgentStateEvent, _cx: WindowCx)
 	if ev.new ~= "idle" then
-		finished[ev.pane] = nil
-	elseif (ev.old == "working" or ev.old == "waiting_input") and ev.pane ~= cx.session:focused() then
-		finished[ev.pane] = finished[ev.pane] or "done"
+		failures[ev.pane] = nil
 	end
 end)
 
-tern.on("agent_finished", function(ev: AgentFinishedEvent, cx: WindowCx)
-	local result = ev.result
-	if (result == "done" or result == "failed") and ev.pane ~= cx.session:focused() then
-		finished[ev.pane] = result
-	else
-		finished[ev.pane] = nil
-	end
+tern.on("agent_finished", function(ev: AgentFinishedEvent, _cx: WindowCx)
+	failures[ev.pane] = if ev.result == "failed" then true else nil
 end)
 
 tern.on("tab_closed", function(ev: TabEvent, _cx: WindowCx)
