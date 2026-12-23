@@ -92,13 +92,27 @@ local function focused_cwd(cx: WindowCx): string?
 	return nil
 end
 
--- Opens each pane's `url` page in its place, with the logins of the user's own
--- browser blocks. `tree` is the built tab's layout, shaped like `spec`;
--- `front` is the pane that keeps the focus.
-local function open_pages(cx: WindowCx, name: string, spec: any, tree: any, front: number)
+-- Puts each pane's `git` view or `url` page in the place of its shell; a page
+-- has the logins of the user's own browser blocks. `tree` is the built tab's
+-- layout, shaped like `spec`; `front` is the pane that keeps the focus.
+local function fill_panes(cx: WindowCx, name: string, spec: any, tree: any, front: number)
 	if spec[1] then
-		open_pages(cx, name, spec[1], tree[1], front)
-		open_pages(cx, name, spec[2], tree[2], front)
+		fill_panes(cx, name, spec[1], tree[1], front)
+		fill_panes(cx, name, spec[2], tree[2], front)
+		return
+	end
+	if spec.git then
+		-- Tern's own command: unlike `cx.git`, it works on a remote host too. It
+		-- focuses the git block it opens on the focused pane's checkout.
+		cx.layout:focus(tree.pane)
+		cx:command("new_git_block")
+		local git = cx.session:focused()
+		if git and git ~= tree.pane and cx.layout:move(git, tree.pane, "right") then
+			cx.layout:close(tree.pane)
+		end
+		if tree.pane ~= front then
+			cx.layout:focus(front)
+		end
 		return
 	end
 	if spec.url == nil then
@@ -152,7 +166,7 @@ local function build(cx: WindowCx, w: workspace.Workspace): (number, number?)
 				front = leaf.pane
 			end
 			if not err then
-				open_pages(cx, w.name, spec, root, front :: number)
+				fill_panes(cx, w.name, spec, root, front :: number)
 			end
 		end
 	end

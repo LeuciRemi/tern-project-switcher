@@ -13,6 +13,7 @@
 --       {"command": "npm run dev"},        -- a login shell runs it with -c
 --       {"block": "longrun.slow", "args": []},
 --       {"url": "https://example.com"},    -- a web page in the pane's place
+--       {"git": true},                     -- Tern's git view of the pane's folder
 --       {"cwd": "api"},                    -- a shell, relative to the tab's cwd
 --       {"split": "down", "ratio": 0.5, "panes": [...]}  -- a group, divided its own way
 --     ]
@@ -165,11 +166,12 @@ node = function(entry: any, cwd: string, where: string): TabSpec
 		end
 	end
 	local url = optional_string(entry.url, where .. ".url")
-	if url and (command or block) then
-		fail(where, "url_alone")
+	local git = entry.git == true
+	if (url or git) and (command or block or (url and git)) then
+		fail(where, "fills_pane")
 	end
-	-- `url` isn't Tern's: window.luau reads it once the tab is built.
-	return { cwd = here, launch = { command = command, block = block, args = args }, url = url } :: any
+	-- `url` and `git` aren't Tern's: window.luau reads them once the tab is built.
+	return { cwd = here, launch = { command = command, block = block, args = args }, url = url, git = git } :: any
 end
 
 -- The workspace at `root` whose file holds `text` (read here or, for a
