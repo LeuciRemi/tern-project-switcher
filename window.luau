@@ -92,11 +92,44 @@ local function focused_cwd(cx: WindowCx): string?
 	return nil
 end
 
+-- Opens each pane's `url` page in its place, with the logins of the user's own
+-- browser blocks. `tree` is the built tab's layout, shaped like `spec`;
+-- `front` is the pane that keeps the focus.
+local function open_pages(cx: WindowCx, name: string, spec: any, tree: any, front: number)
+	if spec[1] then
+		open_pages(cx, name, spec[1], tree[1], front)
+		open_pages(cx, name, spec[2], tree[2], front)
+		return
+	end
+	if spec.url == nil then
+		return
+	end
+	local op = { op = "open", owner = tree.pane, url = spec.url, profile = tern.json.null, how = "beside" }
+	;(cx :: any).browser:call(op):next(function(result: any, err: any, cx: WindowCx?)
+		if cx == nil then
+			return
+		end
+		if err or result.error then
+			cx:toast("error", t("toast.page_failed", { name = name }), tostring(err or result.error.message))
+			return
+		end
+		-- The page is the user's, not a driven one.
+		(cx :: any).browser:call({ op = "release", block = result.ok.block })
+		-- The shell the tab was built with makes way for the page.
+		cx.layout:close(tree.pane)
+		-- A docked page takes the focus.
+		if tree.pane ~= front then
+			cx.layout:focus(front)
+		end
+	end)
+end
+
 -- Builds `w`'s tabs in the shown session and remembers them; returns how
--- many tabs opened.
-local function build(cx: WindowCx, w: workspace.Workspace): number
+-- many tabs opened and the first one's first pane, which the caller focuses.
+local function build(cx: WindowCx, w: workspace.Workspace): (number, number?)
 	local entry: Opened = { name = w.name, root = w.root, tabs = {} }
 	local count = 0
+	local front: number? = nil
 	-- What couldn't start: a tab whose first pane failed is missing, a
 	-- split whose new side failed is left out of its tab.
 	local problems: { string } = {}
@@ -109,11 +142,24 @@ local function build(cx: WindowCx, w: workspace.Workspace): number
 		if err then
 			table.insert(problems, err)
 		end
+		if tab then
+			local root = (cx :: any).session:layout(tab).root
+			if front == nil then
+				local leaf = root
+				while leaf[1] do
+					leaf = leaf[1]
+				end
+				front = leaf.pane
+			end
+			if not err then
+				open_pages(cx, w.name, spec, root, front :: number)
+			end
+		end
 	end
 	if count == 0 then
 		local why = if #problems > 0 then table.concat(problems, "; ") else tilde(w.root)
 		cx:toast("error", t("toast.no_tabs", { name = w.name }), why)
-		return 0
+		return 0, nil
 	end
 	-- The home workspace would own every path under it: new tabs anywhere
 	-- would start at ~ and every pane would carry its segment.
@@ -131,7 +177,7 @@ local function build(cx: WindowCx, w: workspace.Workspace): number
 			t("toast.opened_sub", { count = count, path = tilde(w.root) })
 		)
 	end
-	return count
+	return count, front
 end
 
 -- Reads the workspace at `root` (file of `source` when given), toasting the
@@ -153,7 +199,10 @@ local function open_at(cx: WindowCx, root: string)
 	end
 	local w = read(cx, root)
 	if w then
-		build(cx, w)
+		local _, front = build(cx, w)
+		if front then
+			cx.layout:focus(front)
+		end
 	end
 end
 
@@ -308,19 +357,46 @@ local function create_on(cx: WindowCx, host: any, p: Project, w: workspace.Works
 	if w then
 		-- The new session starts with one shell; the workspace's tabs replace it.
 		local first = cx.session:focused()
-		if build(cx, w) > 0 and first then
-			cx.layout:close(first)
+		local _, front = build(cx, w)
+		if front then
+			if first then
+				cx.layout:close(first)
+			end
+			-- Last: splits and the close above move the focus.
+			cx.layout:focus(front)
 		end
 	end
 end
 
+-- The folders `spec` gives panes outside `root`, added to `out`.
+local function outside(spec: any, root: string, out: { string })
+	if spec[1] then
+		outside(spec[1], root, out)
+		outside(spec[2], root, out)
+	elseif spec.cwd and not inside(spec.cwd, root) then
+		table.insert(out, spec.cwd)
+	end
+end
+
 -- Takes the focused shell of the shown session back to `root`. Left alone
--- when it runs a program, an ssh included, or isn't a shell.
-local function go_to_root(cx: WindowCx, root: string)
+-- when it runs a program, an ssh included, isn't a shell, or sits in a folder
+-- `w` gives a pane outside the project.
+local function go_to_root(cx: WindowCx, root: string, w: workspace.Workspace?)
 	local id = cx.session:focused()
 	local pane = if id then cx.session:pane(id) else nil
 	if pane == nil or not pane.at_prompt or pane.running or pane.cwd == "" or pane.cwd == root then
 		return
+	end
+	local kept: { string } = {}
+	if w then
+		for _, spec in w.tabs do
+			outside(spec, root, kept)
+		end
+	end
+	for _, dir in kept do
+		if inside(pane.cwd, dir) and not inside(pane.cwd, root) then
+			return
+		end
 	end
 	-- Ctrl+E Ctrl+U first: a half-typed command must not run with the `cd`.
 	-- The leading space keeps it out of the history of shells set to skip those.
@@ -328,35 +404,21 @@ local function go_to_root(cx: WindowCx, root: string)
 	cx:run(pane.pane, "\x05\x15 cd -- " .. quoted .. "\r")
 end
 
--- On `host` (connected): shows the session named `p.name`, its focused shell
--- back at `p.root`, or creates it the first time with the workspace's tabs:
--- `p.root`'s own `.tern/workspace.json`,
--- else (a worktree) its project's, with the panes that name no `cwd` starting
--- at `p.root`. A remote project's file is read by this plugin's host half
--- there; without one the session opens one shell.
-local function show_on(cx: WindowCx, host: any, p: Project)
-	local existing = session_on(cx, host, p.name)
-	if existing then
-		(cx :: any).sessions:switch(existing.id)
-		go_to_root(cx, p.root)
-		return
-	end
-	-- The opened workspace takes the session's name, not its parent project's.
-	local function create(cx: WindowCx, w: workspace.Workspace?)
-		if w then
-			w.name = p.name
-		end
-		create_on(cx, host, p, w)
-	end
+-- Calls `done` with the workspace of `p`: `p.root`'s own
+-- `.tern/workspace.json`, else (a worktree) its project's, with the panes that
+-- name no `cwd` starting at `p.root`; nil without one. A remote project's file
+-- is read by this plugin's host half there. A local file that doesn't load
+-- toasts and `done` isn't called.
+local function with_workspace(cx: WindowCx, host: any, p: Project, done: (cx: WindowCx, w: workspace.Workspace?) -> ())
 	if p.remote == nil then
 		local source = if discover.has_workspace(p.root) then p.root elseif p.parent and discover.has_workspace(p.parent) then p.parent else nil
 		if source == nil then
-			create(cx, nil)
+			done(cx, nil)
 			return
 		end
 		local w = read(cx, p.root, source)
 		if w then
-			create(cx, w)
+			done(cx, w)
 		end
 		return
 	end
@@ -381,7 +443,32 @@ local function show_on(cx: WindowCx, host: any, p: Project)
 				cx:toast("error", t("toast.not_opened"), tostring(result))
 			end
 		end
-		create(cx, w)
+		done(cx, w)
+	end)
+end
+
+-- On `host` (connected): shows the session named `p.name`, its focused shell
+-- back at `p.root`, or creates it the first time with the workspace's tabs,
+-- one shell without a workspace.
+local function show_on(cx: WindowCx, host: any, p: Project)
+	local existing = session_on(cx, host, p.name)
+	if existing then
+		(cx :: any).sessions:switch(existing.id)
+		with_workspace(cx, host, p, function(cx: WindowCx, w: workspace.Workspace?)
+			-- A remote answer can come after the user moved on.
+			local s = session_on(cx, host, p.name)
+			if p.remote == nil or (s and s.current) then
+				go_to_root(cx, p.root, w)
+			end
+		end)
+		return
+	end
+	with_workspace(cx, host, p, function(cx: WindowCx, w: workspace.Workspace?)
+		-- The opened workspace takes the session's name, not its parent project's.
+		if w then
+			w.name = p.name
+		end
+		create_on(cx, host, p, w)
 	end)
 end
 

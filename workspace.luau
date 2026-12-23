@@ -12,6 +12,7 @@
 --     "panes": [                           -- default: one shell
 --       {"command": "npm run dev"},        -- a login shell runs it with -c
 --       {"block": "longrun.slow", "args": []},
+--       {"url": "https://example.com"},    -- a web page in the pane's place
 --       {"cwd": "api"},                    -- a shell, relative to the tab's cwd
 --       {"split": "down", "ratio": 0.5, "panes": [...]}  -- a group, divided its own way
 --     ]
@@ -163,7 +164,12 @@ node = function(entry: any, cwd: string, where: string): TabSpec
 			table.insert(args :: { string }, optional_string(arg, string.format("%s.args[%d]", where, i)) :: string)
 		end
 	end
-	return { cwd = here, launch = { command = command, block = block, args = args } }
+	local url = optional_string(entry.url, where .. ".url")
+	if url and (command or block) then
+		fail(where, "url_alone")
+	end
+	-- `url` isn't Tern's: window.luau reads it once the tab is built.
+	return { cwd = here, launch = { command = command, block = block, args = args }, url = url } :: any
 end
 
 -- The workspace at `root` whose file holds `text` (read here or, for a

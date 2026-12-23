@@ -5,18 +5,19 @@ A [Tern](https://stencil.so/tern) plugin that switches between your projects, on
 <img src="docs/picker.png" alt="The picker: recently opened projects first, with the number of agents working, waiting, finished and failed in each, then the projects of this machine and those of a remote host" width="576">
 
 - **One session per project**: choosing a project shows its session, or creates it the first time.
-- **Back at the root**: when you choose a project again, its focused shell returns to the project's folder. A shell running a program is left alone, and so are the other panes.
+- **Back at the root**: when you choose a project again, its focused shell returns to the project's folder. A shell running a program is left alone, so are the other panes, and so is a shell in a folder outside the project that the workspace gives one of its panes.
 - **Recent first**: the 10 projects you opened last, on any of your machines and in any way, come on top. The project already on screen stays in its group, so the first row is the one to go back to.
 - **Every machine**: each host connected in Tern lists its own projects. A saved host that is not connected keeps its last known projects listed, and choosing one connects it.
 - **Agents**: `⚡2` after a name means two agents are working there, `✋1` that one waits for your answer, `✅1` that one finished and `❌1` that one failed. The last two follow Tern's notifications: they go away when you clear those, shortly after you are back on the agent's pane, or when it starts again.
 - **Git worktrees**: linked worktrees are listed under their project as `project › branch`, each with its own session.
-- **Workspaces**: a project can describe its tabs, splits and commands in `.tern/workspace.json`; its session opens with them.
+- **Workspaces**: a project can describe its tabs, splits, commands and web pages in `.tern/workspace.json`; its session opens with them.
 - **Command palette**: every project and worktree also has its own row (**Project website**).
 
 ## Requirements
 
 - Tern with plugin support, on macOS or Linux (developed and tested with Tern 1.0.1).
 - `git` on the machines that hold your projects, for worktrees.
+- On Linux, `url` panes need the web engine of Tern's browser blocks (WPE WebKit or WebKitGTK).
 
 ## Install
 
@@ -94,8 +95,9 @@ This `.tern/workspace.json`, at the project's root, opens the session above:
 ```
 
 - `name`: the session's name (default: the folder's).
-- `tabs`: each has a `name`, a `cwd` relative to the project, and `panes` divided by `split` (`right`, `down`, `left` or `up`). `ratio` is the first side's share.
+- `tabs`: each has a `name`, a `cwd` relative to the project, and `panes` divided by `split` (`right`, `down`, `left` or `up`). `ratio` is the first side's share. The first pane has the focus.
 - A pane is `{}` for a shell, `{"command": "…"}`, or `{"block": "plugin.block", "args": []}`, with its own `cwd` if needed. With `panes` it is a group, divided its own way.
+- A pane with `"url": "https://…"`, and no `command` or `block`, is that page, signed in like your own browser blocks.
 
 A worktree without this file uses its project's. Without any, the session opens on one shell.
 
