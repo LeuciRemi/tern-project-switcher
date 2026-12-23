@@ -1,7 +1,7 @@
 schema = 1
 id = "projects"
 name = "Projects"
-version = "0.10.0"
+version = "0.10.1"
 description = "Project switcher: one session per project, on every connected machine, most recent first."
 icon = "folder"
 window = "window.luau"

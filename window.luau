@@ -289,9 +289,19 @@ local function machine_of(host: any): string
 	return hops[#hops].host
 end
 
--- The connected host `remote` names, or the local host when `remote` is nil.
-local function host_of(cx: WindowCx, remote: Remote?): any
-	for _, h in (cx :: any).hosts:list() do
+-- The window's hosts and sessions at one moment. Listing them is slow enough
+-- that doing it for each project overruns Tern's 50 ms on a slow machine: a
+-- loop over the projects looks once.
+type Look = { hosts: { any }, sessions: { any } }
+
+local function look(cx: WindowCx): Look
+	return { hosts = (cx :: any).hosts:list(), sessions = (cx :: any).sessions:list() }
+end
+
+-- The connected host of `hosts` that `remote` names, or the local host when
+-- `remote` is nil.
+local function host_of(hosts: { any }, remote: Remote?): any
+	for _, h in hosts do
 		if remote == nil then
 			if h.kind == "local" then
 				return h
@@ -303,12 +313,12 @@ local function host_of(cx: WindowCx, remote: Remote?): any
 	return nil
 end
 
--- The session named `name` on `host`, if open.
-local function session_on(cx: WindowCx, host: any, name: string): any
+-- The session of `sessions` named `name` on `host`, if open.
+local function session_on(sessions: { any }, host: any, name: string): any
 	if host == nil then
 		return nil
 	end
-	for _, s in (cx :: any).sessions:list() do
+	for _, s in sessions do
 		if s.name == name and s.host == host.id then
 			return s
 		end
@@ -317,8 +327,8 @@ local function session_on(cx: WindowCx, host: any, name: string): any
 end
 
 -- `found` paired with its session in this window when one is open.
-local function project(cx: WindowCx, found: Found): Project
-	local s = session_on(cx, host_of(cx, found.remote), found.name)
+local function project(at: Look, found: Found): Project
+	local s = session_on(at.sessions, host_of(at.hosts, found.remote), found.name)
 	local where = if found.remote then found.remote.name .. ":" .. found.root else tilde(found.root)
 	return {
 		label = found.name,
@@ -343,9 +353,9 @@ local function branch_label(wt: Worktree): string
 end
 
 -- `wt` of project `found`, with its session in this window when one is open.
-local function worktree(cx: WindowCx, found: Found, wt: Worktree): Project
+local function worktree(at: Look, found: Found, wt: Worktree): Project
 	local name = folder(wt.path)
-	local s = session_on(cx, host_of(cx, found.remote), name)
+	local s = session_on(at.sessions, host_of(at.hosts, found.remote), name)
 	local where = if found.remote then found.remote.name .. ":" .. wt.path else tilde(wt.path)
 	return {
 		label = t("worktree.label", { project = found.name, branch = branch_label(wt) }),
@@ -465,12 +475,12 @@ end
 -- back at `p.root`, or creates it the first time with the workspace's tabs,
 -- one shell without a workspace.
 local function show_on(cx: WindowCx, host: any, p: Project)
-	local existing = session_on(cx, host, p.name)
+	local existing = session_on((cx :: any).sessions:list(), host, p.name)
 	if existing then
 		(cx :: any).sessions:switch(existing.id)
 		with_workspace(cx, host, p, function(cx: WindowCx, w: workspace.Workspace?)
 			-- A remote answer can come after the user moved on.
-			local s = session_on(cx, host, p.name)
+			local s = session_on((cx :: any).sessions:list(), host, p.name)
 			if p.remote == nil or (s and s.current) then
 				go_to_root(cx, p.root, w)
 			end
@@ -488,7 +498,7 @@ end
 
 -- Shows the project's session, connecting its remote host first if needed.
 local function switch_to(cx: WindowCx, p: Project)
-	local host = host_of(cx, p.remote)
+	local host = host_of((cx :: any).hosts:list(), p.remote)
 	if host or p.remote == nil then
 		show_on(cx, host, p)
 		return
@@ -499,7 +509,7 @@ local function switch_to(cx: WindowCx, p: Project)
 		if cx == nil then
 			return
 		end
-		local connected = host_of(cx, remote)
+		local connected = host_of((cx :: any).hosts:list(), remote)
 		if err or connected == nil then
 			cx:toast("error", t("toast.connect_failed", { name = remote.name }), tostring(err or t("error.host_not_listed")))
 			return
@@ -538,7 +548,7 @@ local function register(found: { Found })
 			icon = "folder",
 			group = group,
 			run = function(cx: WindowCx)
-				switch_to(cx, project(cx, f))
+				switch_to(cx, project(look(cx), f))
 			end,
 		})
 		for _, wt in worktrees[key_of(f)] or {} do
@@ -549,7 +559,7 @@ local function register(found: { Found })
 				icon = "folder",
 				group = group,
 				run = function(cx: WindowCx)
-					switch_to(cx, worktree(cx, f, wt))
+					switch_to(cx, worktree(look(cx), f, wt))
 				end,
 			})
 		end
@@ -562,8 +572,9 @@ end
 -- answer cached. Remote hosts not connected are skipped, as are machines
 -- without the plugin's host half (the project shows no worktrees).
 local function refresh(cx: WindowCx, found: { Found })
+	local hosts = (cx :: any).hosts:list()
 	for _, f in found do
-		local host = host_of(cx, f.remote)
+		local host = host_of(hosts, f.remote)
 		local key = key_of(f)
 		if host and not pending[key] then
 			pending[key] = true
@@ -650,8 +661,8 @@ end
 -- `list` with the projects last opened, on any machine, first, under their
 -- own heading; the others keep their order and group. The project already
 -- shown stays among them, so the first row is the one to go back to.
-local function recent_first(cx: WindowCx, list: { Project }): { Project }
-	local here = machine_of(host_of(cx, nil))
+local function recent_first(at: Look, list: { Project }): { Project }
+	local here = machine_of(host_of(at.hosts, nil))
 	local function key(p: Project): string
 		return recent.key(if p.remote then p.remote.machine else here, p.name)
 	end
@@ -796,18 +807,24 @@ local function register_commands()
 					cx:toast("info", t("toast.no_projects"), t("toast.no_projects_sub"))
 					return
 				end
-				-- New projects get their palette rows too.
-				register(found)
-				refresh(cx, found)
+				-- New projects get their palette rows too, once the picker is up:
+				-- a callback of its own has its own 50 ms.
+				tern.timer(0, function(cx: WindowCx?)
+					if cx then
+						register(found)
+						refresh(cx, found)
+					end
+				end)
+				local at = look(cx)
 				local list: { Project } = {}
 				for _, f in found do
-					table.insert(list, project(cx, f))
+					table.insert(list, project(at, f))
 					for _, wt in worktrees[key_of(f)] or {} do
-						table.insert(list, worktree(cx, f, wt))
+						table.insert(list, worktree(at, f, wt))
 					end
 				end
 				count_agents(cx, list)
-				cx:pick({ items = recent_first(cx, list) :: any, placeholder = t("command.switch"), icon = "folder", action = t("picker.action") })
+				cx:pick({ items = recent_first(at, list) :: any, placeholder = t("command.switch"), icon = "folder", action = t("picker.action") })
 					:next(function(choice: any, _err: any, cx: WindowCx?)
 						if choice and cx then
 							switch_to(cx, choice :: Project)
