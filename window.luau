@@ -194,6 +194,28 @@ local function build(cx: WindowCx, w: workspace.Workspace): (number, number?)
 	return count, front
 end
 
+-- The name `host` gives itself, the same from every window, whatever each
+-- one calls it.
+local function machine_of(host: any): string
+	local hops = host.identity.hops
+	return hops[#hops].host
+end
+
+-- The connected host of `hosts` that `remote` names, or the local host when
+-- `remote` is nil.
+local function host_of(hosts: { any }, remote: Remote?): any
+	for _, h in hosts do
+		if remote == nil then
+			if h.kind == "local" then
+				return h
+			end
+		elseif h.state == "connected" and h.address == remote.address then
+			return h
+		end
+	end
+	return nil
+end
+
 -- Reads the workspace at `root` (file of `source` when given), toasting the
 -- problem when it doesn't load.
 local function read(cx: WindowCx, root: string, source: string?): workspace.Workspace?
@@ -205,6 +227,73 @@ local function read(cx: WindowCx, root: string, source: string?): workspace.Work
 	return result
 end
 
+-- What `spec` starts beyond shells and git views (commands, blocks, pages),
+-- added to `out`.
+local function starts(spec: any, out: { string })
+	if spec[1] then
+		starts(spec[1], out)
+		starts(spec[2], out)
+		return
+	end
+	local launch = spec.launch or {}
+	local what = launch.command or spec.url
+	if launch.block then
+		what = table.concat({ launch.block, table.unpack(launch.args or {}) }, " ")
+	end
+	if what then
+		table.insert(out, (string.gsub(what, "%c+", " ")))
+	end
+end
+
+-- The workspace files the user agreed to run: their text, by machine and
+-- folder. A file that changed is asked about again.
+local TRUSTED = "trusted"
+
+-- Calls `run` when `w`, whose file is on `host`, may start its programs: it
+-- starts none, git says the file isn't part of the repository (you wrote it),
+-- or the user agrees. A file that came with a clone or a branch would
+-- otherwise run its commands as soon as the project opens. `shell`, when
+-- given, is offered as the other choice.
+local function approve(cx: WindowCx, host: any, w: workspace.Workspace, run: (cx: WindowCx) -> (), shell: ((cx: WindowCx) -> ())?)
+	local commands: { string } = {}
+	for _, spec in w.tabs do
+		starts(spec, commands)
+	end
+	local key = machine_of(host) .. ":" .. w.source
+	if #commands == 0 or (tern.kv.get(TRUSTED) or {})[key] == w.text then
+		run(cx)
+		return
+	end
+	;(cx :: any).hosts:send(host.id, { op = "untracked", root = w.source }, { timeout_ms = 10000 }):next(function(answer: any, _err: any, cx: WindowCx?)
+		if cx == nil then
+			return
+		end
+		if type(answer) == "table" and answer.untracked == true then
+			run(cx)
+			return
+		end
+		local items: { any } = {
+			{ label = t("trust.run"), detail = table.concat(commands, " · "), icon = "play", run = true },
+		}
+		if shell then
+			table.insert(items, { label = t("trust.shell"), icon = "terminal" })
+		end
+		cx:pick({ items = items, placeholder = t("trust.ask", { name = w.name }), icon = "folder" }):next(function(choice: any, _err: any, cx: WindowCx?)
+			if choice == nil or cx == nil then
+				return
+			end
+			if choice.run then
+				local trusted = tern.kv.get(TRUSTED) or {}
+				trusted[key] = w.text
+				tern.kv.set(TRUSTED, trusted)
+				run(cx)
+			elseif shell then
+				shell(cx)
+			end
+		end)
+	end)
+end
+
 local function open_at(cx: WindowCx, root: string)
 	local current = opened[root]
 	if current then
@@ -213,10 +302,12 @@ local function open_at(cx: WindowCx, root: string)
 	end
 	local w = read(cx, root)
 	if w then
-		local _, front = build(cx, w)
-		if front then
-			cx.layout:focus(front)
-		end
+		approve(cx, host_of((cx :: any).hosts:list(), nil), w, function(cx: WindowCx)
+			local _, front = build(cx, w)
+			if front then
+				cx.layout:focus(front)
+			end
+		end)
 	end
 end
 
@@ -282,13 +373,6 @@ local function find_all(): { Found }?
 	return list
 end
 
--- The name `host` gives itself, the same from every window, whatever each
--- one calls it.
-local function machine_of(host: any): string
-	local hops = host.identity.hops
-	return hops[#hops].host
-end
-
 -- The window's hosts and sessions at one moment. Listing them is slow enough
 -- that doing it for each project overruns Tern's 50 ms on a slow machine: a
 -- loop over the projects looks once.
@@ -296,21 +380,6 @@ type Look = { hosts: { any }, sessions: { any } }
 
 local function look(cx: WindowCx): Look
 	return { hosts = (cx :: any).hosts:list(), sessions = (cx :: any).sessions:list() }
-end
-
--- The connected host of `hosts` that `remote` names, or the local host when
--- `remote` is nil.
-local function host_of(hosts: { any }, remote: Remote?): any
-	for _, h in hosts do
-		if remote == nil then
-			if h.kind == "local" then
-				return h
-			end
-		elseif h.state == "connected" and h.address == remote.address then
-			return h
-		end
-	end
-	return nil
 end
 
 -- The session of `sessions` named `name` on `host`, if open.
@@ -488,11 +557,17 @@ local function show_on(cx: WindowCx, host: any, p: Project)
 		return
 	end
 	with_workspace(cx, host, p, function(cx: WindowCx, w: workspace.Workspace?)
-		-- The opened workspace takes the session's name, not its parent project's.
-		if w then
-			w.name = p.name
+		if w == nil then
+			create_on(cx, host, p, nil)
+			return
 		end
-		create_on(cx, host, p, w)
+		-- The opened workspace takes the session's name, not its parent project's.
+		w.name = p.name
+		approve(cx, host, w, function(cx: WindowCx)
+			create_on(cx, host, p, w)
+		end, function(cx: WindowCx)
+			create_on(cx, host, p, nil)
+		end)
 	end)
 end
 
@@ -584,7 +659,7 @@ local function refresh(cx: WindowCx, found: { Found })
 				local list: { Worktree } = if type(answer) == "table" and type(answer.worktrees) == "table" then answer.worktrees else {}
 				local old = worktrees[key]
 				worktrees[key] = list
-				if #list > 0 or (old and #old > 0) then
+				if (#list > 0 or (old and #old > 0)) and (old == nil or tern.json.encode(old) ~= tern.json.encode(list)) then
 					register(known)
 				end
 			end)

@@ -44,6 +44,11 @@ no_workspace = "No workspace here"
 no_workspace_sub = "No .tern/workspace.json above {path}"
 this_pane = "this pane"
 
+[trust]
+ask = "Run the commands of workspace {name}?"
+run = "Run its commands"
+shell = "Open one shell"
+
 [error]
 no_answer = "no answer"
 host_not_listed = "host not listed"

@@ -100,6 +100,8 @@ This `.tern/workspace.json`, at the project's root, opens the session above:
 - A pane with `"url": "https://…"`, and no `command` or `block`, is that page, signed in like your own browser blocks.
 - A pane with `"git": true`, and no `command` or `block`, is Tern's git view of its folder, on the project's machine. Outside a repository it stays a shell.
 
+A workspace file that belongs to the repository, as in a project you just cloned, may hold commands you never read: before running them, the plugin shows them and asks. It asks again when the file changes, and never for a file git ignores or that you have not added.
+
 A worktree without this file uses its project's. Without any, the session opens on one shell.
 
 New tabs opened from a pane inside such a workspace start at the project's root. **Open workspace here** opens the tabs of the current folder's workspace in the current session, and **Edit workspace file** opens the file.

@@ -32,6 +32,9 @@ export type Workspace = {
 	tabs: { TabSpec },
 	-- The tab names, to recognize a restored session's tabs.
 	names: { string },
+	-- The folder whose file this is, and the file's text.
+	source: string,
+	text: string,
 }
 
 -- `path` without trailing slashes.
@@ -218,7 +221,7 @@ function workspace.parse(root: string, text: string, source: string?): Workspace
 		end
 		table.insert(tabs, spec)
 	end
-	return { name = name, root = root, tabs = tabs, names = names }
+	return { name = name, root = root, tabs = tabs, names = names, source = source or root, text = text }
 end
 
 -- The workspace at `root` on this machine, read from `source`'s file when

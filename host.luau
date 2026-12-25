@@ -11,6 +11,11 @@
 --     -> { worktrees = { { path, branch?, head } } } | { error = "git", detail }
 --   `root`'s linked worktrees: the main one, bare and prunable entries and
 --   folders gone from disk are left out. `branch` is nil for a detached HEAD.
+-- { op = "untracked", root }
+--     -> { untracked }
+--   Whether git says `root`'s `.tern/workspace.json` is not part of the
+--   repository (ignored, or never added). False whenever git can't tell: a
+--   folder outside any repository, a symbolic link, a failed run.
 -- { op = "sync", opened }
 --     -> { opened, projects? }
 --   Merges the window's dates of last opening (see recent.luau) into this
@@ -64,6 +69,13 @@ tern.on("message", function(ev: any, _cx: any): any
 			end
 		end
 		return { missing = true }
+	elseif data.op == "untracked" then
+		local argv = { "git", "--no-optional-locks", "-C", data.root, "status", "--porcelain", "--ignored", "--untracked-files=all", "--", "." .. FILE }
+		tern.process.run(argv, { timeout_ms = 5000 }):next(function(result: any, err: any)
+			local ok = not err and result ~= nil and result.status == 0
+			ev:reply({ untracked = ok and (string.match(result.stdout, "^%?%? ") or string.match(result.stdout, "^!! ")) ~= nil })
+		end)
+		return nil
 	elseif data.op == "worktrees" then
 		tern.process.run({ "git", "-C", data.root, "worktree", "list", "--porcelain" }, { timeout_ms = 5000 }):next(
 			function(result: any, err: any)
