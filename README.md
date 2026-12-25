@@ -7,11 +7,11 @@ A [Tern](https://stencil.so/tern) plugin that switches between your projects, on
 - **One session per project**: choosing a project shows its session, or creates it the first time.
 - **Back at the root**: when you choose a project again, its focused shell returns to the project's folder. A shell running a program is left alone, so are the other panes, and so is a shell in a folder outside the project that the workspace gives one of its panes.
 - **Recent first**: the 10 projects you opened last, on any of your machines and in any way, come on top. The project already on screen stays in its group, so the first row is the one to go back to.
-- **Every machine**: each host connected in Tern lists its own projects. A saved host that is not connected keeps its last known projects listed, and choosing one connects it.
+- **Every machine**: each host connected in Tern lists its own projects. The projects of a machine that is off or not connected are left out until it is connected again.
 - **Agents**: `⚡2` after a name means two agents are working there, `✋1` that one waits for your answer, `✅1` that one finished and `❌1` that one failed. The last two follow Tern's notifications: they go away when you clear those, shortly after you are back on the agent's pane, or when it starts again.
 - **Git worktrees**: linked worktrees are listed under their project as `project › branch`, each with its own session.
 - **Workspaces**: a project can describe its tabs, splits, commands, git views, task managers and web pages in `.tern/workspace.json`; its session opens with them.
-- **Command palette**: every project and worktree also has its own row (**Project website**).
+- **Command palette**: every project and worktree also has its own row (**Project website**). A saved host that is not connected keeps the rows of its last known projects, and choosing one connects it.
 
 ## Requirements
 

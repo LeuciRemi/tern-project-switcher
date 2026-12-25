@@ -398,7 +398,8 @@ end
 type Found = { name: string, root: string, group: string, remote: Remote? }
 
 -- What the remote hosts answered last, by address, so that their projects
--- stay listed (and connect their host) while they are not connected.
+-- keep their palette rows (which connect their host) while they are not
+-- connected. The picker leaves those out.
 type Answers = { [string]: { name: string, machine: string, projects: { discover.Local } } }
 local HOSTS = "hosts"
 
@@ -960,7 +961,18 @@ local function register_commands()
 					cx:toast("error", t("toast.not_listed"), t("toast.not_listed_sub", { path = tilde(discover.CONFIG) }))
 					return
 				end
-				if #found == 0 then
+				local at = look(cx)
+				local list: { Project } = {}
+				for _, f in found do
+					-- A machine that is off or not connected leaves the picker.
+					if host_of(at.hosts, f.remote) then
+						table.insert(list, project(at, f))
+						for _, wt in worktrees[key_of(f)] or {} do
+							table.insert(list, worktree(at, f, wt))
+						end
+					end
+				end
+				if #list == 0 then
 					cx:toast("info", t("toast.no_projects"), t("toast.no_projects_sub"))
 					return
 				end
@@ -972,14 +984,6 @@ local function register_commands()
 						refresh(cx, found)
 					end
 				end)
-				local at = look(cx)
-				local list: { Project } = {}
-				for _, f in found do
-					table.insert(list, project(at, f))
-					for _, wt in worktrees[key_of(f)] or {} do
-						table.insert(list, worktree(at, f, wt))
-					end
-				end
 				count_agents(cx, list)
 				cx:pick({ items = recent_first(at, list) :: any, placeholder = t("command.switch"), icon = "folder", action = t("picker.action") })
 					:next(function(choice: any, _err: any, cx: WindowCx?)
