@@ -11,11 +11,12 @@
 --     -> { worktrees = { { path, branch?, head } } } | { error = "git", detail }
 --   `root`'s linked worktrees: the main one, bare and prunable entries and
 --   folders gone from disk are left out. `branch` is nil for a detached HEAD.
--- { op = "untracked", root }
---     -> { untracked }
---   Whether git says `root`'s `.tern/workspace.json` is not part of the
---   repository (ignored, or never added). False whenever git can't tell: a
---   folder outside any repository, a symbolic link, a failed run.
+-- { op = "yours", root }
+--     -> { yours }
+--   Whether `root`'s `.tern/workspace.json` is one the user keeps out of
+--   repositories: `root` is a repository, the file isn't tracked, and an
+--   ignore file outside the project (the global gitignore) covers it. The
+--   project's own ignore rules prove nothing: they came with it.
 -- { op = "sync", opened }
 --     -> { opened, projects? }
 --   Merges the window's dates of last opening (see recent.luau) into this
@@ -69,11 +70,35 @@ tern.on("message", function(ev: any, _cx: any): any
 			end
 		end
 		return { missing = true }
-	elseif data.op == "untracked" then
-		local argv = { "git", "--no-optional-locks", "-C", data.root, "status", "--porcelain", "--ignored", "--untracked-files=all", "--", "." .. FILE }
-		tern.process.run(argv, { timeout_ms = 5000 }):next(function(result: any, err: any)
-			local ok = not err and result ~= nil and result.status == 0
-			ev:reply({ untracked = ok and (string.match(result.stdout, "^%?%? ") or string.match(result.stdout, "^!! ")) ~= nil })
+	elseif data.op == "yours" then
+		-- Without its own `.git`, the folder may be a bare repository hidden in
+		-- a clone, whose config git would obey. A `.git` in `.tern` is what a
+		-- removed submodule leaves behind.
+		if not tern.fs.exists(data.root .. "/.git") or tern.fs.exists(data.root .. "/.tern/.git") then
+			return { yours = false }
+		end
+		-- Neither command runs the filters and hooks a config can name, as
+		-- `git status` does.
+		local function git(args: { string }, on_done: (string?) -> ())
+			local argv = {
+				"env", "-u", "GIT_DIR", "-u", "GIT_WORK_TREE", "-u", "GIT_INDEX_FILE", "-u", "GIT_LITERAL_PATHSPECS",
+				"git", "-c", "core.fsmonitor=false", "-c", "safe.bareRepository=explicit", "-C", data.root,
+			}
+			table.move(args, 1, #args, #argv + 1, argv)
+			tern.process.run(argv, { timeout_ms = 5000 }):next(function(result: any, err: any)
+				on_done(if not err and result ~= nil and result.status == 0 then result.stdout else nil)
+			end)
+		end
+		git({ "check-ignore", "-v", "--", "." .. FILE }, function(out: string?)
+			local rules = out and string.match(out, "^(/[^\n]*):%d+:")
+			if rules == nil or string.sub(rules, 1, #data.root + 1) == data.root .. "/" then
+				ev:reply({ yours = false })
+				return
+			end
+			-- On a disk that ignores case, a tracked `.Tern` is this folder too.
+			git({ "ls-files", "--", ":(icase).tern" }, function(tracked: string?)
+				ev:reply({ yours = tracked == "" })
+			end)
 		end)
 		return nil
 	elseif data.op == "worktrees" then

@@ -100,7 +100,7 @@ This `.tern/workspace.json`, at the project's root, opens the session above:
 - A pane with `"url": "https://…"`, and no `command` or `block`, is that page, signed in like your own browser blocks.
 - A pane with `"git": true`, and no `command` or `block`, is Tern's git view of its folder, on the project's machine. Outside a repository it stays a shell.
 
-A workspace file that belongs to the repository, as in a project you just cloned, may hold commands you never read: before running them, the plugin shows them and asks. It asks again when the file changes, and never for a file git ignores or that you have not added.
+A workspace file that came with a project you just cloned may hold commands you never read: before running them, the plugin lists them and asks. It asks again when the file changes, and never for a file at the root of a repository that your global gitignore covers: add `.tern/` to it for the ones you write. A file too long to be listed only runs that way.
 
 A worktree without this file uses its project's. Without any, the session opens on one shell.
 

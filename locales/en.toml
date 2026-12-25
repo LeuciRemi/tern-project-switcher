@@ -45,9 +45,15 @@ no_workspace_sub = "No .tern/workspace.json above {path}"
 this_pane = "this pane"
 
 [trust]
-ask = "Run the commands of workspace {name}?"
-run = "Run its commands"
+ask = "Run what {path} starts?"
+run = "Run"
 shell = "Open one shell"
+cancel = "Don't run anything"
+list = "Its workspace file starts"
+command = "command"
+block = "block"
+page = "web page"
+too_long = "Too much to show here: read its .tern/workspace.json"
 
 [error]
 no_answer = "no answer"

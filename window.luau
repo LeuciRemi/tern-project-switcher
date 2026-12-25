@@ -227,70 +227,149 @@ local function read(cx: WindowCx, root: string, source: string?): workspace.Work
 	return result
 end
 
--- What `spec` starts beyond shells and git views (commands, blocks, pages),
--- added to `out`.
-local function starts(spec: any, out: { string })
+-- What a pane starts beyond a shell or a git view.
+type Start = { kind: string, text: string, cwd: string }
+
+-- The commands, blocks and pages `spec` starts, added to `out`.
+local function starts(spec: any, out: { Start })
 	if spec[1] then
 		starts(spec[1], out)
 		starts(spec[2], out)
 		return
 	end
 	local launch = spec.launch or {}
-	local what = launch.command or spec.url
-	if launch.block then
-		what = table.concat({ launch.block, table.unpack(launch.args or {}) }, " ")
-	end
-	if what then
-		table.insert(out, (string.gsub(what, "%c+", " ")))
+	if launch.command then
+		table.insert(out, { kind = "command", text = launch.command, cwd = spec.cwd })
+	elseif launch.block then
+		table.insert(out, { kind = "block", text = tern.json.encode({ launch.block, table.unpack(launch.args or {}) }), cwd = spec.cwd })
+	elseif spec.url then
+		table.insert(out, { kind = "page", text = spec.url, cwd = spec.cwd })
 	end
 end
+
+-- `text` as rows of `width` narrow characters (wide ones count twice, so no
+-- row is cut), everything in it visible: a line break shows as ⏎, a space
+-- that starts a row or follows another as ␣, and what isn't plain Latin text
+-- (hidden, reordering or very wide characters) as its code.
+local function visible(text: string, width: number): { string }
+	local rows: { string } = {}
+	local row, count = {} :: { string }, 0
+	local function add(piece: string, size: number)
+		if count + size > width then
+			table.insert(rows, table.concat(row))
+			row, count = {}, 0
+		end
+		table.insert(row, piece)
+		count += size
+	end
+	if utf8.len(text) == nil then
+		text = string.gsub(text, "[\128-\255]", "?")
+	end
+	local after_space = true
+	for _, code in utf8.codes(text) do
+		local space = code == 0x20
+		if code == 10 then
+			add("⏎", 2)
+		elseif space and (after_space or count == 0 or count >= width) then
+			add("␣", 2)
+		elseif code < 0x20 or (code >= 0x7F and code <= 0xA0) or code == 0xAD or code > 0x24F then
+			add(string.format("\\u{%X}", code), 10)
+		else
+			local char = utf8.char(code)
+			add(char, if code > 0x7F or string.find(char, "[%u@%%mw]") then 2 else 1)
+		end
+		after_space = space
+	end
+	table.insert(rows, table.concat(row))
+	return rows
+end
+
+local ROW_CHARS = 56
+local TITLE_CHARS = 32
+-- The picker draws 200 rows: past this the question can't show everything.
+local MAX_ROWS = 150
+local KIND_ICONS: { [string]: string } = { command = "terminal", block = "puzzle", page = "globe" }
 
 -- The workspace files the user agreed to run: their text, by machine and
 -- folder. A file that changed is asked about again.
 local TRUSTED = "trusted"
 
 -- Calls `run` when `w`, whose file is on `host`, may start its programs: it
--- starts none, git says the file isn't part of the repository (you wrote it),
--- or the user agrees. A file that came with a clone or a branch would
--- otherwise run its commands as soon as the project opens. `shell`, when
--- given, is offered as the other choice.
+-- starts none, your global gitignore covers the file, or the user agrees. A
+-- file that came with a clone or a branch would otherwise run its commands
+-- as soon as the project opens. `shell`, when given, is offered as the other
+-- choice. Nothing is called once the user moved to another session.
 local function approve(cx: WindowCx, host: any, w: workspace.Workspace, run: (cx: WindowCx) -> (), shell: ((cx: WindowCx) -> ())?)
-	local commands: { string } = {}
+	local list: { Start } = {}
 	for _, spec in w.tabs do
-		starts(spec, commands)
+		starts(spec, list)
 	end
 	local key = machine_of(host) .. ":" .. w.source
-	if #commands == 0 or (tern.kv.get(TRUSTED) or {})[key] == w.text then
+	if #list == 0 or (tern.kv.get(TRUSTED) or {})[key] == w.text then
 		run(cx)
 		return
 	end
-	;(cx :: any).hosts:send(host.id, { op = "untracked", root = w.source }, { timeout_ms = 10000 }):next(function(answer: any, _err: any, cx: WindowCx?)
-		if cx == nil then
-			return
-		end
-		if type(answer) == "table" and answer.untracked == true then
-			run(cx)
-			return
-		end
+	local session = (cx :: any).sessions:current().id
+	local function moved(cx: WindowCx): boolean
+		local now = (cx :: any).sessions:current()
+		return now == nil or now.id ~= session
+	end
+	local function ask(cx: WindowCx)
+		-- The harmless choice first: it is the one a stray Enter takes.
 		local items: { any } = {
-			{ label = t("trust.run"), detail = table.concat(commands, " · "), icon = "play", run = true },
+			if shell then { label = t("trust.shell"), icon = "terminal", act = "shell" } else { label = t("trust.cancel"), icon = "x", act = "cancel" },
 		}
-		if shell then
-			table.insert(items, { label = t("trust.shell"), icon = "terminal" })
+		local shown: { any } = {}
+		for _, start in list do
+			local text = if start.cwd == w.root then start.text else "[" .. tilde(start.cwd) .. "] " .. start.text
+			-- A longer text fills more rows than that: no need to split it.
+			for i, row in visible(string.sub(text, 1, utf8.offset(text, MAX_ROWS * ROW_CHARS + 2) or -1), ROW_CHARS) do
+				table.insert(shown, {
+					label = row,
+					detail = if i == 1 then t("trust." .. start.kind) else nil,
+					icon = KIND_ICONS[start.kind],
+					group = t("trust.list"),
+				})
+			end
+			if #shown > MAX_ROWS then
+				break
+			end
 		end
-		cx:pick({ items = items, placeholder = t("trust.ask", { name = w.name }), icon = "folder" }):next(function(choice: any, _err: any, cx: WindowCx?)
-			if choice == nil or cx == nil then
+		if #shown > MAX_ROWS then
+			table.insert(items, { label = t("trust.too_long"), icon = "x-circle", act = "cancel" })
+		else
+			table.insert(items, { label = t("trust.run"), icon = "play", act = "run" })
+			table.move(shown, 1, #shown, #items + 1, items)
+		end
+		local folder = visible(tilde(w.source), math.huge)[1]
+		if #folder > TITLE_CHARS then
+			folder = "…" .. string.sub(folder, utf8.offset(folder, 1 - TITLE_CHARS) or 1)
+		end
+		cx:pick({ items = items, placeholder = t("trust.ask", { path = folder }), icon = "folder" }):next(function(choice: any, _err: any, cx: WindowCx?)
+			if choice == nil or cx == nil or moved(cx) or choice.act == "cancel" then
 				return
 			end
-			if choice.run then
+			if choice.act == "run" then
 				local trusted = tern.kv.get(TRUSTED) or {}
 				trusted[key] = w.text
 				tern.kv.set(TRUSTED, trusted)
 				run(cx)
-			elseif shell then
+			elseif choice.act == "shell" and shell then
 				shell(cx)
+			else
+				ask(cx) -- a row of the list, there to be read
 			end
 		end)
+	end
+	;(cx :: any).hosts:send(host.id, { op = "yours", root = w.source }, { timeout_ms = 12000 }):next(function(answer: any, _err: any, cx: WindowCx?)
+		if cx == nil or moved(cx) then
+			return
+		end
+		if type(answer) == "table" and answer.yours == true then
+			run(cx)
+		else
+			ask(cx)
+		end
 	end)
 end
 
@@ -303,6 +382,9 @@ local function open_at(cx: WindowCx, root: string)
 	local w = read(cx, root)
 	if w then
 		approve(cx, host_of((cx :: any).hosts:list(), nil), w, function(cx: WindowCx)
+			if opened[root] then
+				return -- asked for twice while git answered
+			end
 			local _, front = build(cx, w)
 			if front then
 				cx.layout:focus(front)
@@ -443,7 +525,7 @@ end
 -- when `w` is nil.
 local function create_on(cx: WindowCx, host: any, p: Project, w: workspace.Workspace?)
 	-- `create` makes the session on the shown host.
-	if not host.current then
+	if (cx :: any).hosts:current().id ~= host.id then
 		(cx :: any).hosts:switch(host.id)
 	end
 	;(cx :: any).sessions:create({ name = p.name, cwd = p.root })

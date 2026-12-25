@@ -45,9 +45,15 @@ no_workspace_sub = "Aucun .tern/workspace.json au-dessus de {path}"
 this_pane = "ce panneau"
 
 [trust]
-ask = "Lancer les commandes du workspace {name} ?"
-run = "Lancer ses commandes"
+ask = "Lancer ce que démarre {path} ?"
+run = "Exécuter"
 shell = "Ouvrir un seul shell"
+cancel = "Ne rien lancer"
+list = "Son fichier workspace démarre"
+command = "commande"
+block = "bloc"
+page = "page web"
+too_long = "Trop long à afficher ici : lis son .tern/workspace.json"
 
 [error]
 no_answer = "pas de réponse"
