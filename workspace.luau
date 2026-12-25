@@ -14,6 +14,7 @@
 --       {"block": "longrun.slow", "args": []},
 --       {"url": "https://example.com"},    -- a web page in the pane's place
 --       {"git": true},                     -- Tern's git view of the pane's folder
+--       {"processes": true},               -- Tern's task manager
 --       {"cwd": "api"},                    -- a shell, relative to the tab's cwd
 --       {"split": "down", "ratio": 0.5, "panes": [...]}  -- a group, divided its own way
 --     ]
@@ -170,11 +171,15 @@ node = function(entry: any, cwd: string, where: string): TabSpec
 	end
 	local url = optional_string(entry.url, where .. ".url")
 	local git = entry.git == true
-	if (url or git) and (command or block or (url and git)) then
+	local processes = entry.processes == true
+	local fills = (if url then 1 else 0) + (if git then 1 else 0) + (if processes then 1 else 0)
+	if fills > 1 or (fills == 1 and (command or block)) then
 		fail(where, "fills_pane")
 	end
-	-- `url` and `git` aren't Tern's: window.luau reads them once the tab is built.
-	return { cwd = here, launch = { command = command, block = block, args = args }, url = url, git = git } :: any
+	-- `url` and `view`, the Tern command opening the pane's view, aren't Tern's:
+	-- window.luau reads them once the tab is built.
+	local view = if git then "new_git_block" elseif processes then "new_task_manager_block" else nil
+	return { cwd = here, launch = { command = command, block = block, args = args }, url = url, view = view } :: any
 end
 
 -- The workspace at `root` whose file holds `text` (read here or, for a

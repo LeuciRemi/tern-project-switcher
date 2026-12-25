@@ -10,7 +10,7 @@ A [Tern](https://stencil.so/tern) plugin that switches between your projects, on
 - **Every machine**: each host connected in Tern lists its own projects. A saved host that is not connected keeps its last known projects listed, and choosing one connects it.
 - **Agents**: `⚡2` after a name means two agents are working there, `✋1` that one waits for your answer, `✅1` that one finished and `❌1` that one failed. The last two follow Tern's notifications: they go away when you clear those, shortly after you are back on the agent's pane, or when it starts again.
 - **Git worktrees**: linked worktrees are listed under their project as `project › branch`, each with its own session.
-- **Workspaces**: a project can describe its tabs, splits, commands, git views and web pages in `.tern/workspace.json`; its session opens with them.
+- **Workspaces**: a project can describe its tabs, splits, commands, git views, task managers and web pages in `.tern/workspace.json`; its session opens with them.
 - **Command palette**: every project and worktree also has its own row (**Project website**).
 
 ## Requirements
@@ -99,6 +99,7 @@ This `.tern/workspace.json`, at the project's root, opens the session above:
 - A pane is `{}` for a shell, `{"command": "…"}`, or `{"block": "plugin.block", "args": []}`, with its own `cwd` if needed. With `panes` it is a group, divided its own way.
 - A pane with `"url": "https://…"`, and no `command` or `block`, is that page, signed in like your own browser blocks.
 - A pane with `"git": true`, and no `command` or `block`, is Tern's git view of its folder, on the project's machine. Outside a repository it stays a shell.
+- A pane with `"processes": true`, and no `command` or `block`, is Tern's task manager, on the project's machine.
 
 A workspace file that came with a project you just cloned may hold commands you never read: before running them, the plugin lists them and asks. It asks again when the file changes, and never for a file at the root of a repository that your global gitignore covers: add `.tern/` to it for the ones you write. A file too long to be listed only runs that way.
 

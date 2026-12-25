@@ -92,27 +92,27 @@ local function focused_cwd(cx: WindowCx): string?
 	return nil
 end
 
--- Puts each pane's `git` view or `url` page in the place of its shell; a page
+-- Puts each pane's Tern `view` or `url` page in the place of its shell; a page
 -- has the logins of the user's own browser blocks. `tree` is the built tab's
--- layout, shaped like `spec`; `front` is the pane that keeps the focus.
-local function fill_panes(cx: WindowCx, name: string, spec: any, tree: any, front: number)
+-- layout, shaped like `spec`, and learns the panes of the views; `front` is
+-- the leaf of the pane that keeps the focus.
+local function fill_panes(cx: WindowCx, name: string, spec: any, tree: any, front: any)
 	if spec[1] then
 		fill_panes(cx, name, spec[1], tree[1], front)
 		fill_panes(cx, name, spec[2], tree[2], front)
 		return
 	end
-	if spec.git then
-		-- Tern's own command: unlike `cx.git`, it works on a remote host too. It
-		-- focuses the git block it opens on the focused pane's checkout.
+	if spec.view then
+		-- Tern's own command: unlike `cx.git` and `cx.procs`, it works on a
+		-- remote host too. It focuses the block it opens for the focused pane.
 		cx.layout:focus(tree.pane)
-		cx:command("new_git_block")
-		local git = cx.session:focused()
-		if git and git ~= tree.pane and cx.layout:move(git, tree.pane, "right") then
+		cx:command(spec.view)
+		local view = cx.session:focused()
+		if view and view ~= tree.pane and cx.layout:move(view, tree.pane, "right") then
 			cx.layout:close(tree.pane)
+			tree.pane = view
 		end
-		if tree.pane ~= front then
-			cx.layout:focus(front)
-		end
+		-- The focus stays in this tab: the next one opens after it.
 		return
 	end
 	if spec.url == nil then
@@ -132,8 +132,8 @@ local function fill_panes(cx: WindowCx, name: string, spec: any, tree: any, fron
 		-- The shell the tab was built with makes way for the page.
 		cx.layout:close(tree.pane)
 		-- A docked page takes the focus.
-		if tree.pane ~= front then
-			cx.layout:focus(front)
+		if tree ~= front then
+			cx.layout:focus(front.pane)
 		end
 	end)
 end
@@ -143,7 +143,7 @@ end
 local function build(cx: WindowCx, w: workspace.Workspace): (number, number?)
 	local entry: Opened = { name = w.name, root = w.root, tabs = {} }
 	local count = 0
-	local front: number? = nil
+	local front: any = nil
 	-- What couldn't start: a tab whose first pane failed is missing, a
 	-- split whose new side failed is left out of its tab.
 	local problems: { string } = {}
@@ -163,10 +163,10 @@ local function build(cx: WindowCx, w: workspace.Workspace): (number, number?)
 				while leaf[1] do
 					leaf = leaf[1]
 				end
-				front = leaf.pane
+				front = leaf
 			end
 			if not err then
-				fill_panes(cx, w.name, spec, root, front :: number)
+				fill_panes(cx, w.name, spec, root, front)
 			end
 		end
 	end
@@ -191,7 +191,7 @@ local function build(cx: WindowCx, w: workspace.Workspace): (number, number?)
 			t("toast.opened_sub", { count = count, path = tilde(w.root) })
 		)
 	end
-	return count, front
+	return count, front.pane
 end
 
 -- The name `host` gives itself, the same from every window, whatever each
@@ -227,7 +227,7 @@ local function read(cx: WindowCx, root: string, source: string?): workspace.Work
 	return result
 end
 
--- What a pane starts beyond a shell or a git view.
+-- What a pane starts beyond a shell or one of Tern's views.
 type Start = { kind: string, text: string, cwd: string }
 
 -- The commands, blocks and pages `spec` starts, added to `out`.
